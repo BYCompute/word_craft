@@ -39,6 +39,10 @@ def _deploy_antigravity(repo_root: Path, target_ws: Path, venv_python: Path) -> 
             "word-craft": {
                 "command": venv_python.as_posix(),
                 "args": ["-m", "word_craft.server"],
+                "env": {
+                    "PYTHONIOENCODING": "utf-8",
+                    "PYTHONUTF8": "1",
+                },
             }
         }
     }
@@ -73,8 +77,11 @@ def _deploy_codex(repo_root: Path, target_ws: Path, venv_python: Path) -> None:
         "[mcp_servers.word-craft]\n"
         f'command = "{venv_python.as_posix()}"\n'
         'args = ["-m", "word_craft.server"]\n'
-        "startup_timeout_sec = 30\n"
-        "tool_timeout_sec = 120"
+        "startup_timeout_sec = 60\n"
+        "tool_timeout_sec = 120\n\n"
+        "[mcp_servers.word-craft.env]\n"
+        'PYTHONIOENCODING = "utf-8"\n'
+        'PYTHONUTF8 = "1"'
     )
     if re.search(r"(?m)^\[mcp_servers\.word-craft\]\s*$", existing):
         print(f"[codex] [mcp_servers.word-craft] already exists in {toml_path} (kept existing)")
@@ -101,7 +108,12 @@ def _deploy_deepseek_harness(repo_root: Path, target_ws: Path, venv_python: Path
         "          - -m\n"
         "          - word_craft.server\n"
         f"        cwd: {repo_root.resolve().as_posix()}\n"
-        "        env: {}\n"
+        "        env:\n"
+        "          PYTHONIOENCODING: utf-8\n"
+        "          PYTHONUTF8: '1'\n"
+        "        toolCallTimeoutMs: 120000\n"
+        "        startupTimeoutMs: 60000\n"
+        "        failOnStartupError: true\n"
     )
     yml_path.write_text(content, encoding="utf-8")
     print(f"[deepseek-harness] Wrote patch snippet to {yml_path}")
