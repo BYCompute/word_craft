@@ -172,6 +172,6 @@ def test_live_undo_group_does_not_mask_original_exception_on_end_failure():
 
 
 def test_pyproject_pins_mcp_v2_and_numpy():
-    content = Path(r"d:\AI\tools\word_craft\pyproject.toml").read_text(encoding="utf-8")
+    content = (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text(encoding="utf-8")
     assert "mcp>=2.0.0" in content
     assert "numpy" in content

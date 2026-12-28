@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- **Python Runtime:** Create and use `d:\AI\tools\word_craft\.venv` from `C:\Users\lby27\AppData\Roaming\uv\python\cpython-3.12.14-windows-x86_64-none\python.exe` (never bare `python` or Python 3.14).
+- **Python Runtime:** Create and use `<REPO_ROOT>\.venv` from a local 64-bit CPython 3.12 executable (never bare `python` or Python 3.14).
 - **Platform:** Windows 64-bit with Microsoft Office LTSC 2024 (`Word.Application.16`) at `C:\Program Files\Microsoft Office\Root\Office16\WINWORD.EXE` and `MML2OMML.XSL` at `C:\Program Files\Microsoft Office\root\Office16\MML2OMML.XSL`.
 - **Zero External Binaries:** Native OMML equations MUST use `latex2mathml` + `lxml` + `MML2OMML.XSL` (no Pandoc requirement).
 - **COM Safety:** Background tasks MUST use `win32com.client.DispatchEx("Word.Application")` with `Visible = False`, `DisplayAlerts = 0`, and guaranteed `Quit(SaveChanges=False)` in `try/finally` only on owned instances; NEVER terminate user `WINWORD.EXE` processes or close pre-existing user documents.
@@ -57,8 +57,8 @@ Create `pyproject.toml` (package `word-craft`, src layout, dependencies: `mcp>=1
 Run:
 ```powershell
 git init d:\AI\tools\word_craft
-& "C:\Users\lby27\AppData\Roaming\uv\python\cpython-3.12.14-windows-x86_64-none\python.exe" -m venv d:\AI\tools\word_craft\.venv
-d:\AI\tools\word_craft\.venv\Scripts\python.exe -m pip install -e "d:\AI\tools\word_craft[dev]"
+& "<PYTHON_312_EXE>" -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 Expected: Editable install completes with exit code 0 and `pytest --version` works.
 

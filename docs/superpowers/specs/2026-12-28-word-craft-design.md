@@ -1,7 +1,7 @@
 # `word_craft` Design Specification
 
 **Date:** 2026-12-28  
-**Workspace:** `d:\AI\tools\word_craft`  
+**Workspace:** `<REPO_ROOT>`  
 **Target Platform:** Windows + Microsoft Office LTSC Professional Plus 2024 (64-bit, `Word.Application.16`)
 
 ---
@@ -63,7 +63,7 @@ We evaluated three approaches:
 ## 4. Technical Architecture & Constraints
 
 ### Runtime & Dependencies
-- **Python:** CPython 3.12.14 (64-bit) at `C:\Users\lby27\AppData\Roaming\uv\python\cpython-3.12.14-windows-x86_64-none\python.exe` → project venv at `d:\AI\tools\word_craft\.venv`.
+- **Python:** CPython 3.12 (64-bit) → project venv at `<REPO_ROOT>\.venv`.
 - **Office 2024:** `C:\Program Files\Microsoft Office\Root\Office16\WINWORD.EXE` (`Word.Application.16`) and `C:\Program Files\Microsoft Office\root\Office16\MML2OMML.XSL`.
 - **Python Packages:** `mcp` (FastMCP), `pywin32`, `python-docx`, `lxml`, `latex2mathml`, `PyMuPDF` (`fitz`), `Pillow` (for lossless 90-degree figure rotation), `pydantic`, `pytest`.
 
