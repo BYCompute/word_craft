@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Literal
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Image, MCPServer
 
 from word_craft.audit import audit_format, fix_audit_issues
 from word_craft.com_engine import (
@@ -364,7 +365,7 @@ def word_insert_or_update_toc(
 
 
 # ---------------------------------------------------------------------------
-# 6. Two-Layer QA & Visual Preview (3 tools)
+# 6. Two-Layer QA & Visual Preview (4 tools)
 # ---------------------------------------------------------------------------
 
 
@@ -422,6 +423,21 @@ def word_render_preview(
         pages=pages,
         update_fields=update_fields,
     )
+
+
+_ALLOWED_PREVIEW_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+
+
+@mcp.tool()
+def word_get_preview_image(image_path: str) -> Image:
+    """Return a rendered preview image as native MCP ImageContent (cross-client visual QA)."""
+    p = Path(image_path).resolve()
+    if not p.exists() or not p.is_file():
+        raise FileNotFoundError(f"Preview image not found: {p}")
+    ext = p.suffix.lower()
+    if ext not in _ALLOWED_PREVIEW_EXTS:
+        raise ValueError(f"Unsupported preview image format {ext!r}. Allowed: {sorted(_ALLOWED_PREVIEW_EXTS)}")
+    return Image(path=p)
 
 
 def main() -> None:

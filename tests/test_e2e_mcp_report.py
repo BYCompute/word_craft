@@ -1,4 +1,5 @@
 from pathlib import Path
+import pytest
 from PIL import Image
 from word_craft import server
 
@@ -26,6 +27,7 @@ def test_e2e_mcp_tools_build_audit_and_render_full_cn_report(tmp_path):
         "word_audit_format",
         "word_fix_audit_issues",
         "word_render_preview",
+        "word_get_preview_image",
     }
     assert expected_tools == tool_names
 
@@ -90,6 +92,15 @@ def test_e2e_mcp_tools_build_audit_and_render_full_cn_report(tmp_path):
     assert preview["page_count"] >= 3
     assert preview["blank_pages"] == []
     assert all(Path(p["png_path"]).exists() for p in preview["rendered_pages"])
+
+    img_obj = server.word_get_preview_image(preview["rendered_pages"][0]["png_path"])
+    ic = img_obj.to_image_content()
+    assert ic.type == "image"
+    assert ic.mime_type == "image/png"
+    assert len(ic.data) > 100
+
+    with pytest.raises(FileNotFoundError):
+        server.word_get_preview_image(str(tmp_path / "missing.png"))
 
     audit = server.word_audit_format(
         str(out),

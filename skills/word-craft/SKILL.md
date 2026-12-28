@@ -22,7 +22,7 @@ description: >-
    - 修改老师模板前先用 `word_open_or_attach(..., create_working_copy=True)` 自动备份；
    - 保护封面、评分表、校徽与**红色必留文字**，不要盲目覆盖；
    - 清理黄底高亮与蓝色提示文字时使用 `word_clean_template_prompts`。
-4. **先质检再交付**：未经 `word_audit_format` 零违规（`passed: true`）**以及** `word_render_preview` 生成 PNG 并用 `read_file` 亲眼检查版式无误，不得宣称完成。
+4. **先质检再交付**：未经 `word_audit_format` 零违规（`passed: true`）**以及** `word_render_preview` 生成 PNG 并用 `word_get_preview_image`（或宿主客户端看图工具）亲眼检查版式无误，不得宣称完成。
 
 ---
 
@@ -69,4 +69,5 @@ description: >-
    - 若存在字体/主题泄漏/字号/行距/缩进违规，先调用 `word_fix_audit_issues`，再重新审计直到 `passed == true`。
    - 若仍残留 `placeholder`、`yellow_highlight`、`blue_prompt` 或 `word_count` 不达标，修正内容后重新闭环。
 3. **视觉看图审查**：
-   - 使用 `read_file` 打开 `rendered_pages` 中的 PNG 图片逐页核查：封面是否溢出、目录页码是否真实对应、公式是否居中不裁切、三线表线宽与表头重复、图和图注是否同页、页眉页码分节是否正确。
+   - 优先调用 `word_get_preview_image(png_path)`（标准 MCP `ImageContent`，兼容 Antigravity / Codex / DeepSeek Harness / Claude / Cursor；也可使用宿主客户端自带看图工具）逐页核查：封面是否溢出、目录页码是否真实对应、公式是否居中不裁切、三线表线宽与表头重复、图和图注是否同页、页眉页码分节是否正确。
+   - 若当前挂载的是纯文本模型，提示用户在 `.word_craft_preview/` 目录人工快速复核 PNG。
