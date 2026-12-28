@@ -25,6 +25,16 @@ _FIG_CAPTION_RE = re.compile(r"^(?:图|附图|附录图|Figure|Fig\.)\s*[\dA-Za-
 _TBL_CAPTION_RE = re.compile(r"^(?:表|附表|附录表|Table)\s*[\dA-Za-z]")
 
 
+def _looks_like_caption(text: str, regex: re.Pattern[str]) -> bool:
+    if len(text) > 80:
+        return False
+    if text.endswith(("。", "；", "！", "?", "？", "!")):
+        return False
+    if "，" in text or "、" in text:
+        return False
+    return bool(regex.match(text))
+
+
 def _infer_role_name_for_paragraph(paragraph, spec: FormatSpec) -> str:
     style_name = (paragraph.style.name if paragraph.style else "Normal").strip().lower()
     for lvl in (1, 2, 3, 4):
@@ -38,9 +48,9 @@ def _infer_role_name_for_paragraph(paragraph, spec: FormatSpec) -> str:
             return "caption_table"
         if "caption_figure" in spec.roles:
             return "caption_figure"
-    if _FIG_CAPTION_RE.match(txt) and "caption_figure" in spec.roles and len(txt) <= 80:
+    if _looks_like_caption(txt, _FIG_CAPTION_RE) and "caption_figure" in spec.roles:
         return "caption_figure"
-    if _TBL_CAPTION_RE.match(txt) and "caption_table" in spec.roles and len(txt) <= 80:
+    if _looks_like_caption(txt, _TBL_CAPTION_RE) and "caption_table" in spec.roles:
         return "caption_table"
     if style_name.startswith("toc") and "toc" in spec.roles:
         return "toc"
@@ -259,21 +269,21 @@ def insert_blocks(
 
 
 def _replace_in_paragraph_runs(paragraph, old: str, new: str, preserve_run_format: bool = True) -> int:
-    """Replace `old` with `new` even when split across multiple w:r runs, preserving formatting."""
+    """Replace `old` with `new` even when split across multiple w:r runs, advancing cursor safely."""
     if not old:
         return 0
     count = 0
+    search_start = 0
     while True:
         runs = paragraph.runs
         if not runs:
             break
         full_text = "".join(r.text for r in runs)
-        pos = full_text.find(old)
+        pos = full_text.find(old, search_start)
         if pos == -1:
             break
         end_pos = pos + len(old)
 
-        # Locate overlapping runs
         cursor = 0
         first_hit = True
         for r in runs:
@@ -291,6 +301,7 @@ def _replace_in_paragraph_runs(paragraph, old: str, new: str, preserve_run_forma
             else:
                 r.text = r_text[:local_start] + r_text[local_end:]
         count += 1
+        search_start = pos + len(new)
     return count
 
 
@@ -308,9 +319,14 @@ def fill_template(
     for old, new in replacements.items():
         for p in doc.paragraphs:
             total_replaced += _replace_in_paragraph_runs(p, old, new, preserve_run_format)
+        seen_tcs: set[int] = set()
         for t in doc.tables:
             for row in t.rows:
                 for cell in row.cells:
+                    tc_id = id(cell._tc)
+                    if tc_id in seen_tcs:
+                        continue
+                    seen_tcs.add(tc_id)
                     for p in cell.paragraphs:
                         total_replaced += _replace_in_paragraph_runs(p, old, new, preserve_run_format)
         for sec in doc.sections:
@@ -348,7 +364,19 @@ def fill_template(
 
 
 def _paragraph_has_non_text_object(p_el) -> bool:
-    for tag in ("w:drawing", "w:pict", "w:object", "m:oMath", "m:oMathPara", "w:fldChar", "w:br"):
+    for tag in (
+        "w:drawing",
+        "w:pict",
+        "w:object",
+        "m:oMath",
+        "m:oMathPara",
+        "w:fldChar",
+        "w:fldSimple",
+        "w:hyperlink",
+        "w:bookmarkStart",
+        "w:commentRangeStart",
+        "w:br",
+    ):
         if p_el.find(f".//{qn(tag)}") is not None:
             return True
     return False
@@ -368,15 +396,17 @@ def clean_template_prompts(
     removed_paragraphs = 0
     preserved_red_runs = 0
 
-    def _clean_paragraph_list(paragraphs) -> None:
+    def _clean_paragraph_list(paragraphs, inside_cell: bool = False) -> None:
         nonlocal removed_runs, removed_paragraphs, preserved_red_runs
         to_delete = []
+        remaining_count = len(paragraphs)
         for p in list(paragraphs):
             had_removal = False
             for r in list(p.runs):
                 marker = classify_run_marker(r)
                 if marker == "red_mandatory":
-                    preserved_red_runs += 1
+                    if preserve_red:
+                        preserved_red_runs += 1
                     continue
                 should_remove = (remove_yellow and marker == "yellow_highlight") or (
                     remove_blue and marker == "blue_prompt"
@@ -393,7 +423,11 @@ def clean_template_prompts(
                 and not _paragraph_has_non_text_object(p._p)
                 and p._p.find(f"{qn('w:pPr')}/{qn('w:sectPr')}") is None
             ):
+                # ECMA-376 §17.4.66 requires every <w:tc> to retain at least one <w:p>
+                if inside_cell and remaining_count <= 1:
+                    continue
                 to_delete.append(p._p)
+                remaining_count -= 1
 
         for p_el in to_delete:
             parent = p_el.getparent()
@@ -401,11 +435,16 @@ def clean_template_prompts(
                 parent.remove(p_el)
                 removed_paragraphs += 1
 
-    _clean_paragraph_list(doc.paragraphs)
+    _clean_paragraph_list(doc.paragraphs, inside_cell=False)
+    seen_tcs: set[int] = set()
     for table in doc.tables:
         for row in table.rows:
             for cell in row.cells:
-                _clean_paragraph_list(cell.paragraphs)
+                tc_id = id(cell._tc)
+                if tc_id in seen_tcs:
+                    continue
+                seen_tcs.add(tc_id)
+                _clean_paragraph_list(cell.paragraphs, inside_cell=True)
 
     doc.save(str(path))
     return {

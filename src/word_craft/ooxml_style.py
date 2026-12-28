@@ -34,7 +34,12 @@ def _get_or_create_child(parent, tag: str, insert_first: bool = False):
         if insert_first:
             parent.insert(0, el)
         else:
-            parent.append(el)
+            # In CT_PPr, w:sectPr MUST remain the final child element
+            sect_pr = parent.find(qn("w:sectPr")) if parent.tag == qn("w:pPr") else None
+            if sect_pr is not None:
+                sect_pr.addprevious(el)
+            else:
+                parent.append(el)
     return el
 
 
@@ -139,11 +144,15 @@ def set_ppr_spacing_and_indent(pPr, role: RoleStyleSpec) -> None:
     else:
         ind.set(qn("w:firstLineChars"), "0")
         ind.set(qn("w:firstLine"), "0")
+        for attr in ("w:hanging", "w:hangingChars"):
+            qn_attr = qn(attr)
+            if qn_attr in ind.attrib:
+                del ind.attrib[qn_attr]
 
     keep_next = pPr.find(qn("w:keepNext"))
     if role.keep_with_next:
         if keep_next is None:
-            pPr.append(OxmlElement("w:keepNext"))
+            _get_or_create_child(pPr, "w:keepNext")
     elif keep_next is not None:
         pPr.remove(keep_next)
 

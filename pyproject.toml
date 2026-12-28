@@ -9,12 +9,13 @@ description = "Dual-engine OOXML + Office 2024 COM MCP server for strict Chinese
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "mcp>=1.2.0",
+    "mcp>=2.0.0",
     "pywin32>=308",
     "python-docx>=1.1.2",
     "lxml>=5.3.0",
     "latex2mathml>=3.77.0",
     "PyMuPDF>=1.25.0",
+    "numpy>=1.26.0",
     "Pillow>=11.0.0",
     "pydantic>=2.9.0",
 ]

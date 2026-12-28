@@ -130,9 +130,11 @@ def word_format_range(
     """Adjust font, size (supports Chinese aliases like '小四'), spacing, or indent on a paragraph range."""
     is_live = _sessions.is_open_in_word(docx_path) is not None
     if mode == "live" or (mode == "auto" and is_live):
-        return LiveWordController().live_format_range(
-            docx_path, start_index, end_index, role_override, base_format_spec=base_format_spec
-        )
+        with LiveWordController() as ctrl:
+            return ctrl.live_format_range(
+                docx_path, start_index, end_index, role_override, base_format_spec=base_format_spec
+            )
+    _check_not_live_locked(docx_path, "word_format_range")
     return format_paragraph_range(
         docx_path,
         start_index=start_index,
@@ -168,7 +170,9 @@ def word_insert_blocks(
     """Insert heading/paragraph/page_break blocks bound to FormatSpec (supports live Word UndoRecord)."""
     is_live = _sessions.is_open_in_word(docx_path) is not None
     if mode == "live" or (mode == "auto" and is_live):
-        return LiveWordController().live_insert_blocks(docx_path, blocks, format_spec=format_spec)
+        with LiveWordController() as ctrl:
+            return ctrl.live_insert_blocks(docx_path, blocks, format_spec=format_spec)
+    _check_not_live_locked(docx_path, "word_insert_blocks")
     return insert_blocks(
         docx_path,
         blocks=blocks,
@@ -189,7 +193,9 @@ def word_fill_template(
     """Losslessly replace placeholders (even split across runs) and fill table cells preserving cover fonts."""
     is_live = _sessions.is_open_in_word(docx_path) is not None
     if mode == "live" or (mode == "auto" and is_live):
-        return LiveWordController().live_replace_text(docx_path, replacements)
+        with LiveWordController() as ctrl:
+            return ctrl.live_replace_text(docx_path, replacements)
+    _check_not_live_locked(docx_path, "word_fill_template")
     return fill_template(
         docx_path,
         replacements=replacements,
@@ -408,6 +414,7 @@ def word_render_preview(
     update_fields: bool = True,
 ) -> dict:
     """Refresh fields/TOC in real Office 2024, export PDF, render per-page PNGs, and detect blank pages."""
+    _check_not_live_locked(docx_path, "word_render_preview")
     return render_preview(
         docx_path,
         output_dir=output_dir,

@@ -79,6 +79,8 @@ def _resolve_effective_run_props(run, paragraph, doc: Document) -> dict:
                         theme_leaks.append(f"{attr}={val}")
                     elif attr in ("w:asciiTheme", "w:hAnsiTheme") and en_font is None:
                         theme_leaks.append(f"{attr}={val}")
+                    elif attr == "w:cstheme":
+                        theme_leaks.append(f"{attr}={val}")
             if cn_font is None and rf.get(qn("w:eastAsia")):
                 cn_font = rf.get(qn("w:eastAsia"))
             if en_font is None and (rf.get(qn("w:ascii")) or rf.get(qn("w:hAnsi"))):
@@ -192,7 +194,10 @@ def audit_format(
         if not p.text.strip() or _paragraph_is_only_object_or_field(p):
             continue
 
-        # Skip TOC field display paragraphs (they may contain complex field instructions)
+        # Skip TOC field display paragraphs (both instrText and TOC 1..9 generated styles)
+        style_name_lower = (p.style.name if p.style else "").strip().lower()
+        if style_name_lower.startswith("toc"):
+            continue
         if p._p.find(f".//{qn('w:instrText')}") is not None:
             instr = "".join(el.text or "" for el in p._p.findall(f".//{qn('w:instrText')}"))
             if "TOC" in instr.upper():
@@ -329,14 +334,26 @@ def audit_format(
                     }
                 )
 
-    # Also include table text in word count (excluding borderless numbered equation wrappers)
-    for t in doc.tables:
-        if len(t.rows) == 1 and len(t.columns) == 3:
-            if t._tbl.find(f".//{{{('http://schemas.openxmlformats.org/officeDocument/2006/math')}}}oMath") is not None:
-                continue
-        for row in t.rows:
-            for cell in row.cells:
-                ct = cell.text.strip()
+    # Include non-excluded table text in word count (deduplicating merged cells & skipping 1x3 oMath wrappers)
+    omath_tag = "{http://schemas.openxmlformats.org/officeDocument/2006/math}oMath"
+    cur_sec = 0
+    seen_tcs: set[int] = set()
+    for child in doc.element.body:
+        if child.tag == qn("w:p"):
+            ppr = child.find(qn("w:pPr"))
+            if ppr is not None and ppr.find(qn("w:sectPr")) is not None:
+                cur_sec += 1
+        elif child.tag == qn("w:tbl") and cur_sec not in excl_s:
+            if child.find(f".//{omath_tag}") is not None:
+                rows_xml = child.findall(qn("w:tr"))
+                if len(rows_xml) == 1 and len(rows_xml[0].findall(qn("w:tc"))) == 3:
+                    continue
+            for tc in child.findall(f".//{qn('w:tc')}"):
+                tc_id = id(tc)
+                if tc_id in seen_tcs:
+                    continue
+                seen_tcs.add(tc_id)
+                ct = "".join(el.text or "" for el in tc.findall(f".//{qn('w:t')}")).strip()
                 if ct:
                     checked_text_parts.append(ct)
 
@@ -427,6 +444,9 @@ def fix_audit_issues(
         if sec_idx in excl_s:
             continue
         if not p.text.strip() or _paragraph_is_only_object_or_field(p):
+            continue
+        style_name_lower = (p.style.name if p.style else "").strip().lower()
+        if style_name_lower.startswith("toc"):
             continue
         if p._p.find(f".//{qn('w:instrText')}") is not None:
             instr = "".join(el.text or "" for el in p._p.findall(f".//{qn('w:instrText')}"))

@@ -472,7 +472,11 @@ def _insert_next_page_section_break_after(doc: Document, paragraph_index: int) -
 
     body_sectPr = doc._body._body.find(qn("w:sectPr"))
     new_sectPr = copy.deepcopy(body_sectPr)
-    # Remove any pgNumType copied into the previous section accidentally? Keep page size/margins intact.
+    # Keep existing header/footer/pgNumType on the preceding section (new_sectPr)
+    # and strip them from body_sectPr so the new trailing section owns fresh independent parts.
+    for tag in ("w:headerReference", "w:footerReference", "w:pgNumType"):
+        for old_el in list(body_sectPr.findall(qn(tag))):
+            body_sectPr.remove(old_el)
     type_el = new_sectPr.find(qn("w:type"))
     if type_el is None:
         type_el = OxmlElement("w:type")

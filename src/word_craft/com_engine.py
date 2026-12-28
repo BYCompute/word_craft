@@ -266,6 +266,24 @@ class LiveWordController:
             self._owns_coinit = True
             self.app = win32com.client.GetActiveObject("Word.Application")
 
+    def close(self) -> None:
+        self.app = None
+        if self._owns_coinit:
+            try:
+                import pythoncom
+
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
+            self._owns_coinit = False
+
+    def __enter__(self) -> "LiveWordController":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        self.close()
+        return False
+
     @contextmanager
     def undo_group(self, label: str = "word_craft edit") -> Iterator[None]:
         undo_rec = self.app.UndoRecord
@@ -273,7 +291,10 @@ class LiveWordController:
         try:
             yield
         finally:
-            undo_rec.EndCustomRecord()
+            try:
+                undo_rec.EndCustomRecord()
+            except Exception:
+                pass
 
     def get_document(self, name_or_path: str | None = None):
         if not name_or_path:
