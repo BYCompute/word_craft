@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from docx import Document
@@ -20,6 +21,10 @@ from word_craft.ooxml_style import (
 )
 
 
+_FIG_CAPTION_RE = re.compile(r"^(?:图|附图|附录图|Figure|Fig\.)\s*[\dA-Za-z]")
+_TBL_CAPTION_RE = re.compile(r"^(?:表|附表|附录表|Table)\s*[\dA-Za-z]")
+
+
 def _infer_role_name_for_paragraph(paragraph, spec: FormatSpec) -> str:
     style_name = (paragraph.style.name if paragraph.style else "Normal").strip().lower()
     for lvl in (1, 2, 3, 4):
@@ -27,12 +32,16 @@ def _infer_role_name_for_paragraph(paragraph, spec: FormatSpec) -> str:
             key = f"heading_{lvl}"
             if key in spec.roles:
                 return key
+    txt = paragraph.text.strip()
     if "caption" in style_name or "题注" in style_name:
-        txt = paragraph.text.strip()
-        if txt.startswith(("表", "附表", "Table")) and "caption_table" in spec.roles:
+        if txt.startswith(("表", "附表", "附录表", "Table")) and "caption_table" in spec.roles:
             return "caption_table"
         if "caption_figure" in spec.roles:
             return "caption_figure"
+    if _FIG_CAPTION_RE.match(txt) and "caption_figure" in spec.roles and len(txt) <= 80:
+        return "caption_figure"
+    if _TBL_CAPTION_RE.match(txt) and "caption_table" in spec.roles and len(txt) <= 80:
+        return "caption_table"
     if style_name.startswith("toc") and "toc" in spec.roles:
         return "toc"
     return "body"
