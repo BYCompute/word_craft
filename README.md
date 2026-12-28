@@ -9,7 +9,7 @@
 打开任意支持终端和文件操作且运行在 **Windows 本机** 的 AI 客户端（Antigravity / Codex / DeepSeek Harness 等），直接粘贴下面这段提示词，将 `<客户端>` 替换为 `antigravity`、`codex`、`deepseek-harness` 或 `all` 即可自动完成部署：
 
 ```text
-请将 GitHub 仓库 https://github.com/liwei3699/word_craft 中的 word_craft 工具部署到当前工作区，要求：
+请将 GitHub 仓库 https://github.com/BYCompute/word_craft 中的 word_craft 工具部署到当前工作区，要求：
 1. 如果本机尚未克隆该仓库，请克隆到当前目录外的工具目录（如 D:\AI\tools\word_craft，或用户指定的目录）；若已存在则直接复用。
 2. 确认本机已安装 Windows 桌面版 Microsoft Word（含 MML2OMML.XSL），并用 64 位 Python 3.12 创建独立 .venv，运行 .\.venv\Scripts\python.exe -m pip install -e ".[dev]" 安装依赖。
 3. 运行：
@@ -44,7 +44,7 @@
 ## 手动安装与多客户端接入
 
 ```powershell
-git clone https://github.com/liwei3699/word_craft.git
+git clone https://github.com/BYCompute/word_craft.git
 cd word_craft
 
 # 创建虚拟环境并安装依赖

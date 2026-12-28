@@ -29,7 +29,7 @@ def _deploy_antigravity(repo_root: Path, target_ws: Path, venv_python: Path) -> 
     plugin_meta = {
         "name": "word-craft",
         "author": "BYcoding",
-        "repository": "https://github.com/liwei3699/word_craft",
+        "repository": "https://github.com/BYCompute/word_craft",
     }
     (plugin_dir / "plugin.json").write_text(
         json.dumps(plugin_meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
