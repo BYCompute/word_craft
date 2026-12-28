@@ -22,10 +22,13 @@ def test_default_preset_matches_cn_course_report():
     assert spec.roles["heading_1"].cn_font == "黑体"
     assert spec.roles["heading_1"].font_size_pt == 16.0
     assert spec.roles["heading_1"].alignment == "center"
+    assert spec.roles["heading_1"].color_hex == "000000"
     assert spec.roles["heading_2"].cn_font == "黑体"
     assert spec.roles["heading_2"].font_size_pt == 14.0
+    assert spec.roles["heading_2"].color_hex == "000000"
     assert spec.roles["heading_3"].cn_font == "宋体"
     assert spec.roles["heading_3"].font_size_pt == 12.0
+    assert spec.roles["heading_3"].color_hex == "000000"
 
 
 def test_load_format_spec_from_json_file_and_preset(tmp_path):

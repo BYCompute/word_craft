@@ -11,7 +11,7 @@ from docx.enum.table import WD_ALIGN_VERTICAL, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Cm
+from docx.shared import Cm, Pt
 from latex2mathml.converter import convert as latex_to_mathml
 from lxml import etree
 from PIL import Image
@@ -386,6 +386,8 @@ def insert_figure(
     img_p, img_p_el = insert_paragraph_after_anchor(doc, anchor_el)
     img_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     img_p.paragraph_format.first_line_indent = Cm(0)
+    img_p.paragraph_format.space_before = Pt(8.0)
+    img_p.paragraph_format.space_after = Pt(2.0)
     img_p.paragraph_format.keep_with_next = bool(caption)
     ind = img_p._p.get_or_add_pPr().find(qn("w:ind"))
     if ind is not None:

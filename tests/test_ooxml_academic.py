@@ -69,6 +69,8 @@ def test_insert_figure_width_ratio_and_rotate_90_with_bottom_caption(tmp_path):
     doc = Document(out)
     assert doc.paragraphs[-1].text == "图 3-1 系统电路原理图"
     assert doc.paragraphs[-2].paragraph_format.keep_with_next is True
+    assert doc.paragraphs[-2].paragraph_format.space_before is not None
+    assert doc.paragraphs[-2].paragraph_format.space_before.pt >= 6.0
 
 
 def test_sections_headers_and_toc_field(tmp_path):
