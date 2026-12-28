@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "word-craft"
+version = "0.1.0"
+description = "Dual-engine OOXML + Office 2024 COM MCP server for strict Chinese academic Word reports"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=1.2.0",
+    "pywin32>=308",
+    "python-docx>=1.1.2",
+    "lxml>=5.3.0",
+    "latex2mathml>=3.77.0",
+    "PyMuPDF>=1.25.0",
+    "Pillow>=11.0.0",
+    "pydantic>=2.9.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+]
+
+[project.scripts]
+word-craft = "word_craft.server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
