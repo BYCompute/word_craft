@@ -10,7 +10,7 @@ description: >-
 
 # `word-craft` — 中文学术/实验报告 Word 精排工作流
 
-绝不使用裸 `python-docx` 盲写交付！所有文档创建、模板修改与格式调整必须走 **`word_craft` MCP 工具 + 两道质检防线（OOXML 硬审计 + Office 2024 渲染图视觉审查）**。
+绝不使用裸 `python-docx` 盲写交付！所有文档创建、模板修改与格式调整必须走 **`word_craft` MCP 工具 + 一站式双层质检（`word_verify_document`：OOXML 硬审计 + Office 2024 增量/防下采样拼图审查）**。
 
 ---
 
@@ -22,7 +22,8 @@ description: >-
    - 修改老师模板前先用 `word_open_or_attach(..., create_working_copy=True)` 自动备份；
    - 保护封面、评分表、校徽与**红色必留文字**，不要盲目覆盖；
    - 清理黄底高亮与蓝色提示文字时使用 `word_clean_template_prompts`。
-4. **先质检再交付**：未经 `word_audit_format` 零违规（`passed: true`）**以及** `word_render_preview` 生成 PNG 并用 `word_get_preview_image`（或宿主客户端看图工具）亲眼检查版式无误，不得宣称完成。
+4. **删除优先用原子工具**：删除旧段落、旧图或图注时直接调用 `word_delete_paragraphs`（支持 `include_preceding_figure=True` / `include_following_caption=True`，且自动保护 `<w:sectPr>` 分节符），**不要**临时写外置 Python 脚本绕过 MCP。
+5. **先质检再交付（快速分级策略）**：未经 `word_verify_document`（`audit_passed: true` 且 `blank_pages: []`）**以及**视觉检查拼图无误，不得宣称完成。
 
 ---
 
@@ -31,10 +32,12 @@ description: >-
 1. **检查与建副本**：`word_list_open_docs` → `word_open_or_attach(target, mode="auto", create_working_copy=True)`。
 2. **测绘结构**：`word_inspect_document(active_path)`，记录封面/目录/正文各节索引、占位符（如 `？？？`）、黄底/蓝字提示、红字必留内容。
 3. **填充封面与占位符**：`word_fill_template(active_path, replacements={...}, table_cells=[...])`（保留原 Run 字体）。
-4. **清理提示文字**：`word_clean_template_prompts(active_path, remove_yellow=True, remove_blue=True, preserve_red=True)`。
+4. **清理提示/删多余段落或旧图**：
+   - 提示清理：`word_clean_template_prompts(active_path, remove_yellow=True, remove_blue=True, preserve_red=True)`；
+   - 删旧章节/旧图+图注：`word_delete_paragraphs(active_path, match_text="图 3-2", include_preceding_figure=True)`。
 5. **写入正文与学术元素**：按锚点使用 `word_insert_blocks`、`word_insert_equation`、`word_insert_table`（三线表，表题居上方）、`word_insert_figure`（单独居中，图题居下方；信息密集图 `width_ratio=1.0`，简单图 `0.35~0.5`，大图可 `rotate_90=True`）。
-6. **分节页眉页脚与目录**：用 `word_configure_sections_and_headers` 确保封面无页码、目录罗马数字或无页码、正文第 1 页起阿拉伯数字并带页眉；用 `word_insert_or_update_toc(..., refresh_now=True)` 更新目录。
-7. **两道质检闭环**（见下文）。
+6. **分节页眉页脚与目录**：用 `word_configure_sections_and_headers` 确保封面无页码、目录罗马数字或无页码、正文第 1 页起阿拉伯数字并带页眉；如需新建目录字段，调用 `word_insert_or_update_toc(..., refresh_now=False)`（**把刷新留给紧接着的 `word_verify_document`，避免重复启动两次 Word**）。
+7. **一站式分级质检闭环**（见下文）。
 
 ---
 
@@ -47,7 +50,7 @@ description: >-
    - 第 1 节：目录（`word_insert_or_update_toc(..., refresh_now=False)`）→ `add_section_break_after_paragraph`
    - 第 2 节：正文（设置页眉、`decimal` 页码、`restart_page_number_at=1`）
 4. **写入内容与学术元素**：严格按 `heading_1` / `heading_2` / `heading_3` 层级写入，插入原生 OMML 公式（`word_insert_equation`）、三线表（`word_insert_table`）、实验截图与图注（`word_insert_figure`）。
-5. **刷新目录与两道质检闭环**（见下文）。
+5. **一站式分级质检闭环**（见下文）。
 
 ---
 
@@ -55,19 +58,25 @@ description: >-
 
 1. 先调用 `word_list_open_docs()` 确认目标文档已打开。
 2. 对实时微调直接调用 `word_insert_blocks`、`word_fill_template`、`word_format_range`（`mode="auto"` 或 `"live"`）——每次操作自动包裹进 Word 原生 `UndoRecord`，用户按 `Ctrl+Z` 即可一键撤销。
-3. 如需插入 OMML 公式、三线表或重建分节，提醒用户先保存关闭窗口，或在副本上完成后重新打开。
+3. 如需插入 OMML 公式、三线表、删除段落或运行 `word_verify_document`，提醒用户先保存关闭窗口，或在副本上完成后重新打开。
 
 ---
 
-## 强制两道质检闭环（交付前必做）
+## 强制高效双层质检闭环（交付前必做）
 
-1. **第一道 — Office 2024 真实渲染预览**：
-   - 调用 `word_render_preview(active_path, dpi=150)`（会自动用 Office 2024 更新全部域与目录页码、导出 PDF、渲染每页 PNG 并检测意外空白页）。
-   - 若 `blank_pages` 非空，必须排查并消除多余分页符/空段后重新渲染。
-2. **第二道 — 零偏差 OOXML 硬审计**：
-   - 调用 `word_audit_format(active_path, format_spec, exclude_sections=[封面/目录节], rendered_page_count=preview["page_count"])`。
-   - 若存在字体/主题泄漏/字号/行距/缩进违规，先调用 `word_fix_audit_issues`，再重新审计直到 `passed == true`。
-   - 若仍残留 `placeholder`、`yellow_highlight`、`blue_prompt` 或 `word_count` 不达标，修正内容后重新闭环。
-3. **视觉看图审查**：
-   - 优先调用 `word_get_preview_image(png_path)`（标准 MCP `ImageContent`，兼容 Antigravity / Codex / DeepSeek Harness / Claude / Cursor；也可使用宿主客户端自带看图工具）逐页核查：封面是否溢出、目录页码是否真实对应、公式是否居中不裁切、三线表线宽与表头重复、图和图注是否同页、页眉页码分节是否正确。
-   - 若当前挂载的是纯文本模型，提示用户在 `.word_craft_preview/` 目录人工快速复核 PNG。
+### 铁律（防耗时爆炸）
+- **禁止重复启 Word**：**不要**在 `word_verify_document` / `word_render_preview` 之前先调 `word_insert_or_update_toc(refresh_now=True)`；直接调一次 `word_verify_document` 即可完成“刷新目录/域 + 导出 PDF + 空白页检测 + 变更页识别 + 生成拼图 + OOXML 硬审计”。
+- **禁止逐页全量单调 `word_get_preview_image`**：对于超过 4 页的文档，**严禁**对每一页循环调用 `word_get_preview_image`。务必先看 `contact_sheets`（`2x1` 或 `2x2` 轻量 JPEG 拼图），**仅对发现疑似排版问题的单页**放大精查。
+
+### 两种调用模式
+1. **局部修改（快检首选）**：
+   - 调用 `word_verify_document(active_path, format_spec, exclude_sections=[封面/目录节], scope="changed", sheet_layout="2x1")`。
+   - 返回的 `contact_sheets` 只包含 `changed_pages` + `blank_pages` + `toc_pages`（`2x1` 并排，长边 ≤ 1560 px，零下采样清晰可读），通常只需查看 **1~2 张图**。
+2. **整篇终审（首次成稿）**：
+   - 调用 `word_verify_document(active_path, format_spec, exclude_sections=[封面/目录节], scope="all", sheet_layout="2x2")`。
+   - 先用 `word_get_preview_image(sheet["path"])` 扫完 `2x2` 四宫格总览（20 页仅需 5 张图）；如某页疑似错位/断表/公式溢出，再对该页 `rendered_pages[i]["png_path"]` 单独调用 `word_get_preview_image`（需要原图时传 `lossless=True`）。
+
+### 异常处理
+- 若 `blank_pages` 非空，必须用 `word_delete_paragraphs` 移除多余分页符/空段后重新验证。
+- 若 `audit_passed == false`：字体/主题泄漏/字号/行距/缩进违规可先调用 `word_fix_audit_issues`，再重跑 `word_verify_document` 直到 `audit_passed == true`；残留占位符、黄底/蓝字提示或字数不达标则修正内容后再闭环。
+- 若当前挂载的是纯文本模型，跳过看图并提示用户在 `.word_craft_preview/` 人工复核拼图。

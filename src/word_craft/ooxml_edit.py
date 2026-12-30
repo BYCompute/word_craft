@@ -454,3 +454,95 @@ def clean_template_prompts(
         "removed_paragraphs": removed_paragraphs,
         "preserved_red_runs": preserved_red_runs,
     }
+
+
+def _paragraph_has_figure(p_el) -> bool:
+    return (
+        p_el.find(f".//{qn('w:drawing')}") is not None
+        or p_el.find(f".//{qn('w:pict')}") is not None
+    )
+
+
+def delete_paragraphs(
+    docx_path: str,
+    paragraph_indices: list[int] | None = None,
+    start_index: int | None = None,
+    end_index: int | None = None,
+    match_text: str | None = None,
+    include_preceding_figure: bool = False,
+    include_following_caption: bool = False,
+    max_matches: int | None = None,
+) -> dict:
+    """Atomically delete paragraphs by index, range, or text match (optionally removing paired figure/caption)."""
+    path = Path(docx_path).resolve()
+    doc = Document(str(path))
+    paras = list(doc.paragraphs)
+    total = len(paras)
+
+    targets: set[int] = set()
+    if paragraph_indices:
+        for i in paragraph_indices:
+            idx = int(i)
+            if 0 <= idx < total:
+                targets.add(idx)
+
+    if start_index is not None or end_index is not None:
+        lo = max(0, int(start_index if start_index is not None else 0))
+        hi = min(total - 1, int(end_index if end_index is not None else total - 1))
+        for idx in range(lo, hi + 1):
+            targets.add(idx)
+
+    if match_text:
+        hit_count = 0
+        for idx, p in enumerate(paras):
+            if match_text in p.text:
+                targets.add(idx)
+                hit_count += 1
+                if max_matches is not None and hit_count >= max_matches:
+                    break
+
+    expanded = set(targets)
+    for idx in sorted(targets):
+        if include_preceding_figure and idx - 1 >= 0:
+            prev_p = paras[idx - 1]
+            if not prev_p.text.strip() and _paragraph_has_figure(prev_p._p):
+                expanded.add(idx - 1)
+        if include_following_caption and idx + 1 < total:
+            next_p = paras[idx + 1]
+            nt = next_p.text.strip()
+            sname = (next_p.style.name if next_p.style else "").strip().lower()
+            if (
+                "caption" in sname
+                or "题注" in sname
+                or _looks_like_caption(nt, _FIG_CAPTION_RE)
+                or _looks_like_caption(nt, _TBL_CAPTION_RE)
+            ):
+                expanded.add(idx + 1)
+
+    deleted_indices = sorted(expanded)
+    deleted_count = 0
+    cleared_sect_count = 0
+
+    for idx in reversed(deleted_indices):
+        p_el = paras[idx]._p
+        has_sect = p_el.find(f"{qn('w:pPr')}/{qn('w:sectPr')}") is not None
+        if has_sect:
+            # Preserve the <w:sectPr> section break; clear only runs/objects/text
+            for child in list(p_el):
+                if child.tag != qn("w:pPr"):
+                    p_el.remove(child)
+            cleared_sect_count += 1
+        else:
+            parent = p_el.getparent()
+            if parent is not None:
+                parent.remove(p_el)
+                deleted_count += 1
+
+    doc.save(str(path))
+    return {
+        "ok": True,
+        "path": str(path),
+        "deleted_count": deleted_count,
+        "cleared_section_break_paragraphs": cleared_sect_count,
+        "deleted_indices": deleted_indices,
+    }

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from io import BytesIO
 from pathlib import Path
 from typing import Literal
 
 from mcp.server.mcpserver import Image, MCPServer
+from PIL import Image as PILImage
 
 from word_craft.audit import audit_format, fix_audit_issues
 from word_craft.com_engine import (
@@ -24,6 +26,7 @@ from word_craft.ooxml_edit import (
     apply_format_spec,
     clean_template_prompts,
     create_document,
+    delete_paragraphs,
     fill_template,
     format_paragraph_range,
     insert_blocks,
@@ -146,7 +149,7 @@ def word_format_range(
 
 
 # ---------------------------------------------------------------------------
-# 4. Creation & Lossless Editing (4 tools)
+# 4. Creation & Lossless Editing (5 tools)
 # ---------------------------------------------------------------------------
 
 
@@ -180,6 +183,31 @@ def word_insert_blocks(
         format_spec=format_spec,
         insert_after_paragraph=insert_after_paragraph,
         insert_after_text=insert_after_text,
+    )
+
+
+@mcp.tool()
+def word_delete_paragraphs(
+    docx_path: str,
+    paragraph_indices: list[int] | None = None,
+    start_index: int | None = None,
+    end_index: int | None = None,
+    match_text: str | None = None,
+    include_preceding_figure: bool = False,
+    include_following_caption: bool = False,
+    max_matches: int | None = None,
+) -> dict:
+    """Atomically delete paragraphs by index, range, or text match (supports removing paired figure/caption)."""
+    _check_not_live_locked(docx_path, "word_delete_paragraphs")
+    return delete_paragraphs(
+        docx_path,
+        paragraph_indices=paragraph_indices,
+        start_index=start_index,
+        end_index=end_index,
+        match_text=match_text,
+        include_preceding_figure=include_preceding_figure,
+        include_following_caption=include_following_caption,
+        max_matches=max_matches,
     )
 
 
@@ -365,7 +393,7 @@ def word_insert_or_update_toc(
 
 
 # ---------------------------------------------------------------------------
-# 6. Two-Layer QA & Visual Preview (4 tools)
+# 6. Two-Layer QA & Visual Preview (5 tools)
 # ---------------------------------------------------------------------------
 
 
@@ -410,11 +438,13 @@ def word_fix_audit_issues(
 def word_render_preview(
     docx_path: str,
     output_dir: str | None = None,
-    dpi: int = 150,
+    dpi: int = 120,
     pages: list[int] | None = None,
     update_fields: bool = True,
+    sheet_layout: Literal["none", "2x1", "2x2"] = "2x1",
+    sheet_scope: Literal["all", "changed"] = "all",
 ) -> dict:
-    """Refresh fields/TOC in real Office 2024, export PDF, render per-page PNGs, and detect blank pages."""
+    """Refresh fields/TOC in warm Office 2024, export PDF, render PNGs, detect changed/blank pages, and stitch contact sheets."""
     _check_not_live_locked(docx_path, "word_render_preview")
     return render_preview(
         docx_path,
@@ -422,22 +452,90 @@ def word_render_preview(
         dpi=dpi,
         pages=pages,
         update_fields=update_fields,
+        sheet_layout=sheet_layout,
+        sheet_scope=sheet_scope,
     )
+
+
+@mcp.tool()
+def word_verify_document(
+    docx_path: str,
+    format_spec: str | dict = "cn_course_report_default",
+    exclude_sections: list[int] | None = None,
+    exclude_paragraphs: list[int] | None = None,
+    scope: Literal["changed", "all"] = "changed",
+    sheet_layout: Literal["2x1", "2x2", "none"] = "2x1",
+    dpi: int = 120,
+    output_dir: str | None = None,
+    update_fields: bool = True,
+) -> dict:
+    """One-shot QA gate: refresh fields/TOC (warm Word 2024), detect blank/changed pages, build contact sheets, and audit OOXML."""
+    _check_not_live_locked(docx_path, "word_verify_document")
+    preview = render_preview(
+        docx_path,
+        output_dir=output_dir,
+        dpi=dpi,
+        update_fields=update_fields,
+        sheet_layout=sheet_layout,
+        sheet_scope=scope,
+        use_warm_pool=True,
+    )
+    audit = audit_format(
+        docx_path,
+        format_spec=format_spec,
+        exclude_sections=exclude_sections,
+        exclude_paragraphs=exclude_paragraphs,
+        rendered_page_count=preview["page_count"],
+    )
+    return {
+        "ok": True,
+        "docx_path": preview["docx_path"],
+        "pdf_path": preview["pdf_path"],
+        "audit_passed": audit["passed"],
+        "violation_count": audit["summary"]["violation_count"],
+        "violations": audit["violations"],
+        "word_stats": audit["summary"]["word_stats"],
+        "page_count": preview["page_count"],
+        "toc_count": preview["toc_count"],
+        "blank_pages": preview["blank_pages"],
+        "changed_pages": preview["changed_pages"],
+        "recommended_review_pages": preview["recommended_review_pages"],
+        "contact_sheets": preview["contact_sheets"],
+        "rendered_pages": preview["rendered_pages"],
+    }
 
 
 _ALLOWED_PREVIEW_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 
 
 @mcp.tool()
-def word_get_preview_image(image_path: str) -> Image:
-    """Return a rendered preview image as native MCP ImageContent (cross-client visual QA)."""
+def word_get_preview_image(
+    image_path: str,
+    max_edge: int = 1600,
+    jpeg_quality: int = 85,
+    lossless: bool = False,
+) -> Image:
+    """Return a rendered preview image as lightweight JPEG (or lossless PNG) MCP ImageContent."""
     p = Path(image_path).resolve()
     if not p.exists() or not p.is_file():
         raise FileNotFoundError(f"Preview image not found: {p}")
     ext = p.suffix.lower()
     if ext not in _ALLOWED_PREVIEW_EXTS:
         raise ValueError(f"Unsupported preview image format {ext!r}. Allowed: {sorted(_ALLOWED_PREVIEW_EXTS)}")
-    return Image(path=p)
+    if lossless:
+        return Image(path=p)
+
+    with PILImage.open(p) as im:
+        rgb = im.convert("RGB")
+        if max_edge > 0 and max(rgb.width, rgb.height) > max_edge:
+            scale = max_edge / max(rgb.width, rgb.height)
+            rgb = rgb.resize(
+                (max(1, int(rgb.width * scale)), max(1, int(rgb.height * scale))),
+                PILImage.Resampling.LANCZOS,
+            )
+        buf = BytesIO()
+        rgb.save(buf, format="JPEG", quality=jpeg_quality, optimize=True)
+        return Image(data=buf.getvalue(), format="jpeg")
 
 
 def main() -> None:

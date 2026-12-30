@@ -17,6 +17,7 @@ def test_e2e_mcp_tools_build_audit_and_render_full_cn_report(tmp_path):
         "word_format_range",
         "word_create_document",
         "word_insert_blocks",
+        "word_delete_paragraphs",
         "word_fill_template",
         "word_clean_template_prompts",
         "word_insert_equation",
@@ -28,6 +29,7 @@ def test_e2e_mcp_tools_build_audit_and_render_full_cn_report(tmp_path):
         "word_fix_audit_issues",
         "word_render_preview",
         "word_get_preview_image",
+        "word_verify_document",
     }
     assert expected_tools == tool_names
 
@@ -96,8 +98,13 @@ def test_e2e_mcp_tools_build_audit_and_render_full_cn_report(tmp_path):
     img_obj = server.word_get_preview_image(preview["rendered_pages"][0]["png_path"])
     ic = img_obj.to_image_content()
     assert ic.type == "image"
-    assert ic.mime_type == "image/png"
+    assert ic.mime_type == "image/jpeg"
     assert len(ic.data) > 100
+
+    img_png = server.word_get_preview_image(preview["rendered_pages"][0]["png_path"], lossless=True)
+    ic_png = img_png.to_image_content()
+    assert ic_png.type == "image"
+    assert ic_png.mime_type == "image/png"
 
     with pytest.raises(FileNotFoundError):
         server.word_get_preview_image(str(tmp_path / "missing.png"))

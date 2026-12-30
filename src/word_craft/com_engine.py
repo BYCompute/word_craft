@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import atexit
+import gc
+import queue
+import threading
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator, TypeVar
 
 from word_craft.models import FormatSpec, RoleStyleSpec, load_format_spec
+
+_T = TypeVar("_T")
 
 _WD_EXPORT_FORMAT_PDF = 17
 _WD_DO_NOT_SAVE_CHANGES = 0
@@ -137,21 +143,157 @@ def _update_all_word_fields(doc) -> None:
         pass
 
 
-def update_fields_and_export_pdf(
-    docx_path: str,
-    pdf_path: str | None = None,
-    save_updated_docx: bool = True,
-    update_fields: bool = True,
-) -> dict:
-    """Open docx in isolated Word 2024, refresh all fields/TOCs, optionally save, and export PDF."""
-    src = Path(docx_path).resolve()
-    if not src.exists():
-        raise FileNotFoundError(f"DOCX file not found: {src}")
-    out_pdf = Path(pdf_path).resolve() if pdf_path else src.with_suffix(".pdf")
-    out_pdf.parent.mkdir(parents=True, exist_ok=True)
+class _WarmWordPool:
+    """Dedicated STA-thread warm headless Office 2024 COM instance with idle auto-quit."""
 
-    with WordBackgroundRunner() as runner:
-        doc = runner.open_document(str(src), read_only=not save_updated_docx)
+    def __init__(self, keep_alive_sec: float = 60.0) -> None:
+        self.keep_alive_sec = float(keep_alive_sec)
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+        self._tasks: queue.Queue = queue.Queue()
+
+    def _ensure_thread(self) -> None:
+        with self._lock:
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(
+                    target=self._worker_loop,
+                    name="word-craft-com-sta",
+                    daemon=True,
+                )
+                self._thread.start()
+
+    def _spawn_app(self):
+        import win32com.client
+
+        app = win32com.client.DispatchEx("Word.Application")
+        app.Visible = False
+        app.DisplayAlerts = _WD_ALERTS_NONE
+        try:
+            app.AutomationSecurity = _MSO_AUTOMATION_SECURITY_FORCE_DISABLE
+        except Exception:
+            pass
+        try:
+            app.Options.UpdateLinksAtOpen = False
+        except Exception:
+            pass
+        return app
+
+    def _quit_app(self, app) -> None:
+        if app is None:
+            return
+        try:
+            app.Quit(_WD_DO_NOT_SAVE_CHANGES)
+        except Exception:
+            pass
+        del app
+        gc.collect()
+
+    def _worker_loop(self) -> None:
+        import pythoncom
+
+        pythoncom.CoInitialize()
+        app = None
+        try:
+            while True:
+                try:
+                    item = self._tasks.get(timeout=self.keep_alive_sec)
+                except queue.Empty:
+                    if app is not None:
+                        self._quit_app(app)
+                        app = None
+                    continue
+
+                if item is None:
+                    break
+
+                fn, done_evt, holder = item
+                if isinstance(fn, str) and fn == "__QUIT__":
+                    if app is not None:
+                        self._quit_app(app)
+                        app = None
+                    holder["result"] = True
+                    done_evt.set()
+                    continue
+
+                last_exc: Exception | None = None
+                for attempt in range(2):
+                    try:
+                        if app is None:
+                            app = self._spawn_app()
+                        holder["result"] = fn(app)
+                        last_exc = None
+                        break
+                    except Exception as exc:
+                        last_exc = exc
+                        # Discard potentially broken COM instance and retry once
+                        if app is not None:
+                            self._quit_app(app)
+                            app = None
+                        if attempt == 1:
+                            break
+                if last_exc is not None:
+                    holder["error"] = last_exc
+                done_evt.set()
+        finally:
+            if app is not None:
+                self._quit_app(app)
+                app = None
+            try:
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
+
+    def run(self, fn: Callable[..., _T]) -> _T:
+        self._ensure_thread()
+        done_evt = threading.Event()
+        holder: dict = {}
+        self._tasks.put((fn, done_evt, holder))
+        done_evt.wait()
+        if "error" in holder:
+            raise holder["error"]
+        return holder["result"]
+
+    def shutdown(self, stop_thread: bool = False) -> None:
+        with self._lock:
+            t = self._thread
+        if t is None or not t.is_alive():
+            return
+        if stop_thread:
+            self._tasks.put(None)
+            t.join(timeout=10.0)
+        else:
+            done_evt = threading.Event()
+            holder: dict = {}
+            self._tasks.put(("__QUIT__", done_evt, holder))
+            done_evt.wait(timeout=10.0)
+
+
+_WARM_POOL = _WarmWordPool(keep_alive_sec=60.0)
+
+
+def shutdown_warm_word_pool(stop_thread: bool = False) -> None:
+    """Quit the warm background Word 2024 instance cleanly (no effect on user Word windows)."""
+    _WARM_POOL.shutdown(stop_thread=stop_thread)
+
+
+atexit.register(lambda: shutdown_warm_word_pool(stop_thread=True))
+
+
+def _export_with_app(
+    app,
+    src: Path,
+    out_pdf: Path,
+    save_updated_docx: bool,
+    update_fields: bool,
+) -> int:
+    doc = app.Documents.Open(
+        FileName=str(src),
+        ConfirmConversions=False,
+        ReadOnly=not save_updated_docx,
+        AddToRecentFiles=False,
+        Visible=False,
+    )
+    try:
         if update_fields:
             _update_all_word_fields(doc)
         if save_updated_docx:
@@ -168,6 +310,39 @@ def update_fields_and_export_pdf(
             OptimizeFor=0,
             CreateBookmarks=1,
         )
+        return toc_count
+    finally:
+        try:
+            doc.Close(SaveChanges=_WD_DO_NOT_SAVE_CHANGES)
+        except Exception:
+            pass
+        del doc
+        gc.collect()
+
+
+def update_fields_and_export_pdf(
+    docx_path: str,
+    pdf_path: str | None = None,
+    save_updated_docx: bool = True,
+    update_fields: bool = True,
+    use_warm_pool: bool = True,
+) -> dict:
+    """Open docx in isolated Word 2024, refresh all fields/TOCs, optionally save, and export PDF."""
+    src = Path(docx_path).resolve()
+    if not src.exists():
+        raise FileNotFoundError(f"DOCX file not found: {src}")
+    out_pdf = Path(pdf_path).resolve() if pdf_path else src.with_suffix(".pdf")
+    out_pdf.parent.mkdir(parents=True, exist_ok=True)
+
+    if use_warm_pool:
+        toc_count = _WARM_POOL.run(
+            lambda app: _export_with_app(app, src, out_pdf, save_updated_docx, update_fields)
+        )
+    else:
+        with WordBackgroundRunner() as runner:
+            toc_count = _export_with_app(
+                runner.app, src, out_pdf, save_updated_docx, update_fields
+            )
 
     return {
         "ok": True,
@@ -175,6 +350,7 @@ def update_fields_and_export_pdf(
         "pdf_path": str(out_pdf),
         "toc_count": toc_count,
         "updated_fields": update_fields,
+        "used_warm_pool": use_warm_pool,
     }
 
 

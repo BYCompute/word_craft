@@ -1,6 +1,6 @@
 # `word_craft`
 
-专为**中文学术报告、实验报告、课程设计报告**打造的本地双引擎 **Microsoft Word MCP Server + Skill**，结合 **OOXML 精密控制与继承链硬审计** + **本机 Microsoft Office LTSC 2024 COM 真实渲染引擎** + **PyMuPDF 逐页视觉预览与空白页检测**。
+专为**中文学术报告、实验报告、课程设计报告**打造的本地双引擎 **Microsoft Word MCP Server + Skill**，结合 **OOXML 精密控制与继承链硬审计** + **本机 Microsoft Office LTSC 2024 COM 热驻留渲染引擎** + **PyMuPDF 增量变更页检测与防下采样拼图预览**。
 
 适配 **Antigravity**、**OpenAI Codex (CLI / App)**、**DeepSeek Harness (`dsh`)**、**Claude Desktop**、**Cursor** 等所有标准 `stdio` MCP 客户端，并通过原生 MCP `ImageContent` (`word_get_preview_image`) 支持跨客户端视觉看图审查。
 
@@ -15,16 +15,24 @@
 3. 运行：
    <word_craft仓库路径>\.venv\Scripts\python.exe <word_craft仓库路径>\scripts\setup_workspace_plugin.py --client <客户端> --target-workspace <当前工作区绝对路径>
    （<客户端> 可选：antigravity / codex / deepseek-harness / all）
-4. 验证 <word_craft仓库路径>\.venv\Scripts\python.exe -c "import word_craft.server as s; print(len(s.mcp._tool_manager._tools))" 输出 21。
+4. 验证 <word_craft仓库路径>\.venv\Scripts\python.exe -c "import word_craft.server as s; print(len(s.mcp._tool_manager._tools))" 输出 23。
 5. 完成后告诉我生成的配置文件路径，以及是否需要合并 cordis.patch.word-craft.yml（DeepSeek Harness）或重载/重启客户端以启用 MCP 工具。
 ```
 
 ## 核心特性
 
+- **极速分级质检工作流（把 15~25 分钟压到 30~90 秒）**：
+  - **热驻留 STA 线程 COM 池**：后台隔离 `DispatchEx("Word.Application")` 保活 60 秒复用（用完即关文档释放文件锁，空闲自动退出），连续导出从 10 秒降到 **1~2 秒**，绝不触碰前台 Word 窗口。
+  - **一站式 `word_verify_document`**：1 次工具调用完成“刷新全部目录/域 → 导出 PDF → 空白页与 `changed_pages` 增量检测 → 生成拼图 → OOXML 零偏差硬审计”。
+  - **防下采样拼图总览**：
+    - `2×1`（默认，局部快检）：横向 2 页并排，长边 ≤ 1560 px，单页等效 ~94 DPI，零下采样清晰可读；
+    - `2×2`（整篇终审）：4 页四宫格，长边 ≤ 1600 px，20 页只需 **5 张轻量 JPEG**；
+    - 自动标注 `[CHANGED]` / `[BLANK]`，发现异常再单页放大查看原图。
+  - **轻量看图 `word_get_preview_image`**：默认输出压缩 JPEG `ImageContent`（长边封顶 1600 px），大幅降低多模态推理耗时（需要无损原图时传 `lossless=True`）。
+  - **原子删除 `word_delete_paragraphs`**：按索引/区间/关键词精准删段，支持连带删除上方配图或下方图注，并自动保护 `<w:sectPr>` 分节符不丢失。
 - **双模式工作流**：
-  - **后台文件闭环**：自动备份/工作副本 → 无损填充或从零生成 → Office 2024 刷新全部域与目录 → 导 PDF 并转逐页高清 PNG → 零偏差硬审计与自动修复。
+  - **后台文件闭环**：自动备份/工作副本 → 无损填充或从零生成 → `word_verify_document` 一站式验收。
   - **实时接管 Word 2024 窗口**：附着当前打开的文档，每次 AI 修改自动包进 Word 原生 `UndoRecord`，按 `Ctrl+Z` 一键撤销。
-- **跨客户端视觉质检**：`word_render_preview` 导出每页高清 PNG 并检测空白页，`word_get_preview_image` 通过标准 MCP `ImageContent` 返回图片字节，不依赖特定客户端的读图工具。
 - **零偏差中英文混排**：强制锁定 `w:eastAsia`、`w:ascii`、`w:hAnsi`、`w:cs` 四槽位并剥离 `*Theme` 覆盖；支持中国字号名（`小四=12pt`、`三号=16pt`、`四号=14pt`、`五号=10.5pt`）与按字符首行缩进（`firstLineChars=200`）。
 - **内置真实高校课程报告预设 (`cn_course_report_default`)**：正文中文宋体小四 + 英文 Times New Roman 小四 + 1.5 倍行距 + 首行缩进 2 字符；一级标题黑体三号居中；二级标题黑体四号；三级标题宋体小四（全部标题锁定纯黑 `#000000`）。
 - **五大原生学术元素**：
@@ -58,18 +66,10 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe scripts/setup_workspace_plugin.py --client antigravity --target-workspace "<你的工作区路径>"
 ```
 
-会生成 `.agents/plugins/word-craft/`（含 `plugin.json`、`mcp_config.json`、`skills/word-craft/SKILL.md`）。本机 `mcp_config.json` 已被 `.gitignore` 忽略，避免提交绝对路径。
-
 ### 2. OpenAI Codex（CLI / App）
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/setup_workspace_plugin.py --client codex --target-workspace "<你的工作区路径>"
-```
-
-会在目标工作区生成/增量更新 `.codex/config.toml`（写入 `[features] skills = true` 与 `[mcp_servers.word-craft]`，保留已有其他 MCP 配置）并复制 `.codex/skills/word-craft/SKILL.md`。也可全局注册：
-
-```powershell
-codex mcp add word-craft -- "<REPO_ROOT>/.venv/Scripts/python.exe" -m word_craft.server
 ```
 
 ### 3. DeepSeek Harness (`dsh`)
@@ -78,24 +78,7 @@ codex mcp add word-craft -- "<REPO_ROOT>/.venv/Scripts/python.exe" -m word_craft
 .\.venv\Scripts\python.exe scripts/setup_workspace_plugin.py --client deepseek-harness --target-workspace "<你的工作区路径>"
 ```
 
-会生成 `cordis.patch.word-craft.yml`，将其内容合入 `$DSH_HOME/cordis.patch.yml`（或 `$DSH_HOME/profiles/web/cordis.patch.yml`），或在 Web UI **Settings → Plugins → MCP** 中添加即可（工具将以 `mcp__word_craft__word_*` 注册）：
-
-```yaml
-- insert:
-    - id: word-craft-mcp
-      name: '@deepseek-ai/dsh-mcp-client'
-      config:
-        serverName: word_craft
-        transport: stdio
-        command: <REPO_ROOT>/.venv/Scripts/python.exe
-        args:
-          - -m
-          - word_craft.server
-        cwd: <REPO_ROOT>
-        env: {}
-```
-
-> 说明：若 DeepSeek Harness 当前挂载纯文本模型，第一道防线（`word_audit_format` 硬审计 + Office 2024 目录更新 + 空白页检测）全部正常工作；第二道 `word_get_preview_image` 视觉看图审查需挂载支持多模态图像的模型。
+将生成的 `cordis.patch.word-craft.yml` 合入 `$DSH_HOME/profiles/desktop/cordis.patch.yml` 或 `$DSH_HOME/profiles/web/cordis.patch.yml`。
 
 ### 4. Claude Desktop / Cursor
 
@@ -104,7 +87,11 @@ codex mcp add word-craft -- "<REPO_ROOT>/.venv/Scripts/python.exe" -m word_craft
   "mcpServers": {
     "word-craft": {
       "command": "<REPO_ROOT>/.venv/Scripts/python.exe",
-      "args": ["-m", "word_craft.server"]
+      "args": ["-m", "word_craft.server"],
+      "env": {
+        "PYTHONIOENCODING": "utf-8",
+        "PYTHONUTF8": "1"
+      }
     }
   }
 }
@@ -116,14 +103,14 @@ codex mcp add word-craft -- "<REPO_ROOT>/.venv/Scripts/python.exe" -m word_craft
 .\.venv\Scripts\python.exe scripts/setup_workspace_plugin.py --client all --target-workspace "<你的工作区路径>"
 ```
 
-## MCP 工具列表（21 个）
+## MCP 工具列表（23 个）
 
 - **会话与实时控制**：`word_list_open_docs`、`word_open_or_attach`、`word_save_and_snapshot`、`word_restore_snapshot`
 - **模板测绘**：`word_inspect_document`、`word_extract_format_spec`
 - **格式宪法与微调**：`word_apply_format_spec`、`word_format_range`
-- **创建与无损编辑**：`word_create_document`、`word_insert_blocks`、`word_fill_template`、`word_clean_template_prompts`
+- **创建与无损编辑**：`word_create_document`、`word_insert_blocks`、`word_delete_paragraphs`、`word_fill_template`、`word_clean_template_prompts`
 - **学术元素**：`word_insert_equation`、`word_insert_table`、`word_insert_figure`、`word_configure_sections_and_headers`、`word_insert_or_update_toc`
-- **两道质检与预览**：`word_audit_format`、`word_fix_audit_issues`、`word_render_preview`、`word_get_preview_image`
+- **两道质检与预览**：`word_verify_document`、`word_audit_format`、`word_fix_audit_issues`、`word_render_preview`、`word_get_preview_image`
 
 ## 本地测试
 
